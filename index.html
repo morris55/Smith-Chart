@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smith Chart｜Forward 單開路殘段</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: light; font: 16px/1.45 "Segoe UI", system-ui, sans-serif; color: #172c3b; background: #eaf4f4; }
+  body { margin: 0; }
+  main { max-width: 1450px; margin: auto; padding: clamp(12px, 3vw, 36px); }
+  h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.6rem); letter-spacing: -.03em; }
+  header p { margin: 4px 0 22px; color: #395766; }
+  .layout { display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
+  .panel { border: 1px solid #c5dbdc; border-radius: 14px; background: white; padding: 16px; }
+  .controls { display: grid; gap: 13px; }
+  h2 { font-size: 1rem; margin: 0 0 9px; }
+  section + section { border-top: 1px solid #dce9eb; padding-top: 12px; }
+  .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  label, .readout, .steps { font-size: .9rem; }
+  label { display: block; }
+  input:not([type=checkbox]), select { width: 100%; border: 1px solid #a8c1c6; padding: 5px 7px; border-radius: 5px; background: white; color: inherit; font: inherit; }
+  .unit { display: grid; grid-template-columns: minmax(0, 1fr) 65px; gap: 4px; }
+  select { appearance: none; padding-right: 15px; background: linear-gradient(45deg, transparent 50%, #395766 50%) calc(100% - 10px) 53% / 4px 4px no-repeat, linear-gradient(135deg, #395766 50%, transparent 50%) calc(100% - 6px) 53% / 4px 4px no-repeat; }
+  .chart-head, .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+  .chart-head h2 { margin: 0 auto 0 0; }
+  button { border: 0; border-radius: 6px; background: #075e66; color: white; padding: 7px 12px; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid #137f97; outline-offset: 2px; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; }
+  .legend { font-size: .88rem; justify-content: center; }
+  .legend span::before { content: ""; display: inline-block; width: .8em; height: .23em; vertical-align: middle; margin-right: .4em; background: var(--color); }
+  .steps, .readout { white-space: pre-line; margin: 8px 0 0; }
+  .results { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin: 0; }
+  .results dt { font-size: .88rem; color: #395766; }
+  .results dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  #error { margin: 0; color: #a12620; }
+  #error:empty { display: none; }
+  @media (max-width: 760px) { .layout { grid-template-columns: 1fr; } }
+  @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Smith Chart 阻抗匹配</h1>
+    <p>Forward 單開路殘段・手動</p>
+  </header>
+  <div class="layout">
+    <div class="panel controls">
+      <section>
+        <h2>負載端看向訊源</h2>
+        <div class="fields">
+          <label>Z<sub>S</sub> 實部（Ω）<input id="r" inputmode="decimal" value="75"></label>
+          <label>Z<sub>S</sub> 虛部（Ω）<input id="x" inputmode="decimal" value="60"></label>
+          <label>起點反射係數 |Γ<sub>S</sub>|<input id="magnitude" inputmode="decimal"></label>
+          <label>起點相位（°）<input id="phase" inputmode="decimal"></label>
+        </div>
+      </section>
+      <section>
+        <h2>手動設定長度</h2>
+        <div class="fields">
+          <label>串聯線 d（λ）<input id="line" inputmode="decimal" value="0.105856641"></label>
+          <label>開路殘段 l（λ）<input id="stub" inputmode="decimal" value="0.370257469"></label>
+          <label>串聯線 d（°）<input id="lineAngle" inputmode="decimal"></label>
+          <label>開路殘段 l（°）<input id="stubAngle" inputmode="decimal"></label>
+        </div>
+        <p class="steps" id="steps"></p>
+      </section>
+      <section>
+        <h2>參考阻抗與頻率</h2>
+        <div class="fields">
+          <label>Z₀（Ω）<input id="z0" inputmode="decimal" value="50"></label>
+          <label>掃描點數<input id="samples" type="number" min="2" max="2000" step="1" value="10"></label>
+          <div><label for="frequency">中心頻率</label><div class="unit"><input id="frequency" inputmode="decimal" value="2440"><select id="frequencyUnit" aria-label="中心頻率單位"></select></div></div>
+          <div><label for="span">掃描範圍 ±</label><div class="unit"><input id="span" inputmode="decimal" value="0"><select id="spanUnit" aria-label="掃描範圍單位"></select></div></div>
+        </div>
+      </section>
+      <p id="error" role="status"></p>
+      <section>
+        <h2>訊源端結果</h2>
+        <dl class="results">
+          <div><dt>阻抗（Ω）</dt><dd id="resultZ">—</dd></div>
+          <div><dt>反射係數 Γ（極座標）</dt><dd id="resultGamma">—</dd></div>
+          <div><dt>VSWR</dt><dd id="resultVswr">—</dd></div>
+          <div><dt>回波損耗（dB）</dt><dd id="resultRl">—</dd></div>
+          <div><dt>阻抗極座標（Ω）</dt><dd id="resultPolar">—</dd></div>
+          <div><dt>Q 值</dt><dd id="resultQ">—</dd></div>
+          <div><dt>反射係數 Γ（直角座標）</dt><dd id="resultGammaRect">—</dd></div>
+        </dl>
+      </section>
+    </div>
+    <div class="panel">
+      <div class="chart-head">
+        <h2>Smith Chart</h2>
+        <label><input type="checkbox" id="admittance"> 導納網格</label>
+        <button type="button" id="animate">播放動畫</button>
+      </div>
+      <canvas id="chart" role="img" aria-label="反射係數 Smith Chart，顯示起點、傳輸線及開路殘段路徑"></canvas>
+      <div class="legend">
+        <span style="--color:#be332d">起點 Γ<sub>S</sub></span><span style="--color:#1d54a7">傳輸線</span>
+        <span style="--color:#087d6d">開路殘段</span><span style="--color:#a02763">g = 1</span><span style="--color:#7348a5">頻率掃描</span>
+      </div>
+      <p class="readout" id="hover">移動滑鼠查看阻抗、導納和反射係數。</p>
+    </div>
+  </div>
+</main>
+<script>
+"use strict";
+const ids = id => document.getElementById(id);
+const tau = 2 * Math.PI;
+const units = { Hz: 1, kHz: 1e3, MHz: 1e6, GHz: 1e9 };
+const colors = { grid: "#abb3bf", admittance: "#dca97f", axis: "#7f8998",
+  start: "#be332d", line: "#1d54a7", stub: "#087d6d", circle: "#a02763", sweep: "#7348a5" };
+const canvas = ids("chart");
+const context = canvas.getContext("2d");
+let state, animation = 0, stage = 5, geometry;
+
+function divide([a, b], [c, d]) {
+  const denominator = c * c + d * d;
+  return denominator === 0 ? [Infinity, 0] : [(a * c + b * d) / denominator, (b * c - a * d) / denominator];
+}
+const gamma = ([r, x]) => divide([r - 1, x], [r + 1, x]);
+const impedance = ([a, b]) => divide([1 + a, b], [1 - a, -b]);
+const admittance = ([a, b]) => divide([1 - a, -b], [1 + a, b]);
+const fromY = ([g, b]) => divide([1 - g, -b], [1 + g, b]);
+const polar = (r, angle) => [r * Math.cos(angle), r * Math.sin(angle)];
+const magnitude = ([a, b]) => Math.hypot(a, b);
+const phase = ([a, b]) => Math.atan2(b, a);
+const rotate = ([a, b], angle) => [a * Math.cos(angle) - b * Math.sin(angle), a * Math.sin(angle) + b * Math.cos(angle)];
+const pointAt = (g, d) => rotate(g, 2 * tau * (d % .5));
+const stubB = l => Math.tan(tau * (l % .5));
+const vswr = rho => rho >= 1 ? Infinity : (1 + rho) / (1 - rho);
+const fixed = (value, digits = 3) => Number.isFinite(value) ? value.toFixed(digits) : "∞";
+const rect = ([a, b], digits = 3) => Number.isFinite(a) ? fixed(a, digits) + (b < 0 ? " − j" : " + j") + fixed(Math.abs(b), digits) : "∞";
+const mark = g => (.75 + phase(g) / (2 * tau)) % .5;
+const polarText = (g, digits = 3) => Number.isFinite(g[0]) ? fixed(magnitude(g), digits) + " ∠ " + fixed(phase(g) * 360 / tau, 2) + "°" : "∞";
+const resultIds = ["resultZ", "resultGamma", "resultVswr", "resultRl", "resultPolar", "resultQ", "resultGammaRect"];
+
+function value(id, label, valid = () => true) {
+  const raw = ids(id).value.trim();
+  const number = Number(raw);
+  if (!raw || !Number.isFinite(number) || !valid(number)) throw new Error("請檢查" + label + "的數值。");
+  return number;
+}
+
+function setValue(id, number) {
+  ids(id).value = Number.isFinite(number) ? String(Number(number.toPrecision(15))) : "";
+}
+
+function setStartingGamma(z0) {
+  const g = gamma([value("r", "阻抗實部", n => n > 0) / z0, value("x", "阻抗虛部") / z0]);
+  setValue("magnitude", magnitude(g));
+  setValue("phase", phase(g) * 360 / tau);
+}
+
+function finalGamma(start, d, l, ratio) {
+  const [g, b] = admittance(pointAt(start, d * ratio));
+  return fromY([g, b - stubB(l * ratio)]);
+}
+
+function refresh(edited) {
+  if (animation) cancelAnimationFrame(animation);
+  animation = 0;
+  stage = 5;
+  state = undefined;
+  try {
+    const z0 = value("z0", "參考阻抗", n => n > 0);
+    if (edited === "magnitude" || edited === "phase") {
+      const rho = value("magnitude", "反射係數", n => n >= 0 && n < 1);
+      const angle = value("phase", "反射相位");
+      const [r, x] = impedance(polar(rho, (angle % 360) * tau / 360));
+      setValue("r", r * z0);
+      setValue("x", x * z0);
+    } else if (!edited || ["r", "x", "z0"].includes(edited)) {
+      setStartingGamma(z0);
+    }
+    const start = gamma([value("r", "阻抗實部", n => n > 0) / z0, value("x", "阻抗虛部") / z0]);
+    const d = value("line", "串聯線長度", n => n >= 0);
+    const l = value("stub", "開路殘段長度", n => n >= 0);
+    const f = value("frequency", "中心頻率", n => n > 0) * units[ids("frequencyUnit").value];
+    const span = value("span", "掃描範圍", n => n >= 0) * units[ids("spanUnit").value];
+    const n = value("samples", "掃描點數（2–2000）", n => Number.isInteger(n) && n >= 2 && n <= 2000);
+    if (!Number.isFinite(f + span) || !Number.isFinite(Math.max(d, l) * (1 + span / f))) throw new Error("頻率或長度超出可計算範圍。");
+    const junction = pointAt(start, d);
+    const y = admittance(junction);
+    const stub = stubB(l);
+    const end = finalGamma(start, d, l, 1);
+    if (![...start, ...junction, ...y, ...end].every(Number.isFinite)) throw new Error("阻抗超出可計算範圍。");
+    const sweep = [];
+    if (span > 0) {
+      for (let i = 0; i < n; i++) {
+        const frequency = f + span * (2 * i / (n - 1) - 1);
+        if (frequency > 0) sweep.push(finalGamma(start, d, l, frequency / f));
+      }
+    }
+    state = { start, junction, y, stub, end, sweep, z0, d, l };
+    const residual = magnitude(end) < 1e-9 ? [0, 0] : end;
+    const z = impedance(residual).map(v => v * z0);
+    const rho = magnitude(residual);
+    const results = [rect(z, 2), polarText(residual, 4), fixed(vswr(rho), 2),
+      fixed(-20 * Math.log10(rho), 2), polarText(z, 2),
+      fixed(z[0] > 0 ? Math.abs(z[1]) / z[0] : Infinity), rect(residual, 4)];
+    resultIds.forEach((id, index) => { ids(id).textContent = results[index]; });
+    const steps = [
+      "① 傳輸線逆時針 d = " + fixed(d, 4) + " λ（刻度 " + fixed(mark(start), 4) + " → " + fixed(mark(junction), 4) + "）",
+      "接點 y = " + rect(y),
+      "② 開路端順時針 l = " + fixed(l, 4) + " λ（刻度 0.2500 → " + fixed((.25 + l % .5) % .5, 4) + "）",
+      "扣除 y_stub = " + rect([0, stub])
+    ];
+    if (sweep.length) steps.push("掃描最差 VSWR = " + fixed(Math.max(...sweep.map(g => vswr(magnitude(g))))) + "（起點阻抗固定）");
+    ids("steps").textContent = steps.join("\n");
+    ids("error").textContent = "";
+  } catch (error) {
+    ids("error").textContent = error.message;
+    ids("steps").textContent = "";
+    resultIds.forEach(id => { ids(id).textContent = "—"; });
+  }
+  ids("animate").disabled = !state;
+  draw();
+}
+
+function pixel([a, b]) {
+  const { center, radius } = geometry;
+  return [center + radius * a, center - radius * b];
+}
+
+function path(points, color, width, dash = [], arrow = false) {
+  if (points.length < 2) return;
+  const pixels = points.map(pixel);
+  context.beginPath();
+  context.moveTo(...pixels[0]);
+  for (const point of pixels.slice(1)) context.lineTo(...point);
+  context.strokeStyle = color;
+  context.lineWidth = width;
+  context.setLineDash(dash);
+  context.stroke();
+  context.setLineDash([]);
+  if (arrow) {
+    const [x, y] = pixels.at(-1);
+    const [px, py] = pixels.at(-2);
+    if (Math.hypot(x - px, y - py) < .01) return;
+    const angle = Math.atan2(y - py, x - px);
+    context.beginPath();
+    context.moveTo(x, y);
+    for (const offset of [-.48, .48]) context.lineTo(x - 11 * Math.cos(angle + offset), y - 11 * Math.sin(angle + offset));
+    context.closePath();
+    context.fillStyle = color;
+    context.fill();
+  }
+}
+
+function circle(point, radius, color, width, dash = []) {
+  context.beginPath();
+  context.arc(...pixel(point), Math.abs(radius) * geometry.radius, 0, tau);
+  context.strokeStyle = color;
+  context.lineWidth = width;
+  context.setLineDash(dash);
+  context.stroke();
+  context.setLineDash([]);
+}
+
+function label(point, text, color, dx = 0, dy = 0) {
+  const [x, y] = pixel(point);
+  context.font = '600 13px "Segoe UI", sans-serif';
+  const width = context.measureText(text).width;
+  const left = Math.max(2, Math.min(2 * geometry.center - width - 2, x + dx));
+  context.strokeStyle = "white";
+  context.lineWidth = 3;
+  context.strokeText(text, left, y + dy);
+  context.fillStyle = color;
+  context.fillText(text, left, y + dy);
+}
+
+function dot(point, color, text = "") {
+  context.beginPath();
+  context.arc(...pixel(point), 4.5, 0, tau);
+  context.fillStyle = color;
+  context.fill();
+  if (text) label(point, text, color, 8, -8);
+}
+
+const sampled = (count, point) => Array.from({ length: count + 1 }, (_, i) => point(i / count));
+const gridValues = [.2, .5, 1, 2, 5];
+const gridSweep = [0, ...Array.from({ length: 151 }, (_, i) => 10 ** ((i - 75) / 25))];
+
+function drawGrid(mirror, color) {
+  for (const r of gridValues) circle([mirror * r / (1 + r), 0], 1 / (1 + r), color, 1.4);
+  for (const x of gridValues) {
+    for (const sign of [-1, 1]) {
+      const points = gridSweep.map(r => gamma([r, x * sign]).map(value => mirror * value));
+      path([...points, [mirror, 0]], color, 1.4);
+    }
+    const onAxis = gamma([x, 0]).map(value => mirror * value);
+    label(onAxis, String(x), color, 3, 15 * mirror);
+  }
+}
+
+function guide(point, text, color) {
+  const rho = magnitude(point);
+  if (rho < 1e-9) return;
+  const edge = point.map(value => value / rho);
+  path([[0, 0], edge], color, 1.5, [4, 4]);
+  label(edge.map(value => value * 1.065), text, color, -20, 4);
+}
+
+function draw() {
+  const size = canvas.getBoundingClientRect().width;
+  if (!size) return;
+  const scale = window.devicePixelRatio || 1;
+  const pixels = Math.round(size * scale);
+  if (canvas.width !== pixels || canvas.height !== pixels) canvas.width = canvas.height = pixels;
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+  context.clearRect(0, 0, size, size);
+  geometry = { center: size / 2, radius: size / 2 - Math.min(41, size * .115) };
+  if (ids("admittance").checked) drawGrid(-1, colors.admittance);
+  drawGrid(1, colors.grid);
+  circle([0, 0], 1, "#5b6472", 2.5);
+  path([[-1, 0], [1, 0]], colors.axis, 1.5);
+  if (!state) return;
+  const { start, junction, y, stub, end, sweep, d, l } = state;
+  if (stage >= 1 && magnitude(start) > 1e-9) circle([0, 0], magnitude(start), colors.line, 1.5, [3, 4]);
+  if (stage >= 2) {
+    circle([-.5, 0], .5, colors.circle, 2, [6, 4]);
+    label([-.5, .52], "g = 1", colors.circle, -16, -5);
+  }
+  if (stage === 5) {
+    path(sweep, colors.sweep, 2);
+    sweep.forEach(point => dot(point, colors.sweep));
+  }
+  const lineProgress = Math.max(0, Math.min(1, stage - 3));
+  const stubProgress = Math.max(0, Math.min(1, stage - 4));
+  if (lineProgress > 0 && d > 0) {
+    const length = d * lineProgress;
+    if (length >= .5) circle([0, 0], magnitude(start), colors.line, 3.5);
+    path(sampled(360, t => pointAt(start, (length % .5) * t)), colors.line, 3.5, [], true);
+    if (lineProgress === 1) {
+      guide(start, fixed(mark(start)) + " λ", colors.line);
+      guide(junction, fixed(mark(junction)) + " λ", colors.line);
+      dot(junction, colors.line, "接點");
+    }
+  }
+  if (stubProgress > 0 && l > 0) {
+    const length = l * stubProgress;
+    path(sampled(180, t => fromY([y[0], y[1] - stub * stubProgress * t])), colors.stub, 3.5, [], true);
+    if (length >= .5) circle([0, 0], 1, colors.stub, 3.5);
+    path(sampled(360, t => polar(1, -2 * tau * (length % .5) * t)), colors.stub, 3.5, [], true);
+    if (stage === 5) {
+      guide([1, 0], "0.250 λ", colors.stub);
+      guide(polar(1, -2 * tau * (l % .5)), fixed((.25 + l % .5) % .5) + " λ", colors.stub);
+    }
+  }
+  dot(start, colors.start, "ΓS");
+  if (stage === 5) dot(end, "#172c3b", magnitude(end) < 1e-9 ? "Γ = 0" : "訊源端 Γ");
+}
+
+for (const id of ["frequencyUnit", "spanUnit"]) {
+  for (const unit of Object.keys(units)) ids(id).add(new Option(unit, unit, unit === "MHz", unit === "MHz"));
+}
+for (const [waves, degrees] of [["line", "lineAngle"], ["stub", "stubAngle"]]) {
+  setValue(degrees, Number(ids(waves).value) * 360);
+  for (const [from, to, factor] of [[waves, degrees, 360], [degrees, waves, 1 / 360]]) {
+    ids(from).addEventListener("input", () => {
+      const raw = ids(from).value.trim();
+      setValue(to, raw ? Number(raw) * factor : NaN);
+      refresh(from);
+    });
+  }
+}
+for (const id of ["r", "x", "magnitude", "phase", "z0", "frequency", "span", "samples"]) {
+  ids(id).addEventListener("input", () => refresh(id));
+}
+for (const id of ["frequencyUnit", "spanUnit"]) ids(id).addEventListener("change", () => refresh(id));
+ids("admittance").addEventListener("change", draw);
+ids("animate").addEventListener("click", () => {
+  cancelAnimationFrame(animation);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { stage = 5; draw(); return; }
+  const started = performance.now();
+  function frame(now) {
+    stage = Math.max(0, Math.min(5, (now - started) / 1000));
+    draw();
+    animation = stage < 5 ? requestAnimationFrame(frame) : 0;
+  }
+  animation = requestAnimationFrame(frame);
+});
+const hoverHint = ids("hover").textContent;
+canvas.addEventListener("pointerleave", () => { ids("hover").textContent = hoverHint; });
+canvas.addEventListener("pointermove", event => {
+  if (!geometry || !state) return;
+  const bounds = canvas.getBoundingClientRect();
+  const { center, radius } = geometry;
+  const g = [(event.clientX - bounds.left - center) / radius, (center - event.clientY + bounds.top) / radius];
+  if (magnitude(g) > 1) { ids("hover").textContent = hoverHint; return; }
+  ids("hover").textContent = "Z = " + rect(impedance(g).map(v => v * state.z0), 2) + " Ω   ·   Y = " +
+    rect(admittance(g).map(v => v * 1000 / state.z0)) + " mS   ·   Γ = " + polarText(g) + "   ·   VSWR = " + fixed(vswr(magnitude(g)), 2);
+});
+new ResizeObserver(draw).observe(canvas);
+refresh();
+</script>
+</body>
+</html>
