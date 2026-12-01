@@ -11,6 +11,9 @@
   main { max-width: 1450px; margin: auto; padding: clamp(12px, 3vw, 36px); }
   h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 2.6rem); letter-spacing: -.03em; }
   header p { margin: 4px 0 22px; color: #395766; }
+  nav { display: flex; gap: 8px; margin-bottom: 16px; }
+  nav a { color: #075e66; padding: 5px 12px; border: 1px solid #a8c1c6; border-radius: 6px; text-decoration: none; }
+  nav a[aria-current="page"] { background: #075e66; color: white; border-color: #075e66; }
   .layout { display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); gap: 16px; align-items: start; }
   .panel { border: 1px solid #c5dbdc; border-radius: 14px; background: white; padding: 16px; }
   .controls { display: grid; gap: 13px; }
@@ -44,16 +47,20 @@
 <main>
   <header>
     <h1>Smith Chart 阻抗匹配</h1>
-    <p>Forward 單開路殘段・手動</p>
+    <p id="subtitle">Forward 單開路殘段・手動</p>
+    <nav aria-label="匹配方向">
+      <a id="forwardMode" href="?mode=forward">Forward</a>
+      <a id="backwardMode" href="?mode=backward">Backward</a>
+    </nav>
   </header>
   <div class="layout">
     <div class="panel controls">
       <section>
-        <h2>負載端看向訊源</h2>
+        <h2 id="startHeading">負載端看向訊源</h2>
         <div class="fields">
-          <label>Z<sub>S</sub> 實部（Ω）<input id="r" inputmode="decimal" value="75"></label>
-          <label>Z<sub>S</sub> 虛部（Ω）<input id="x" inputmode="decimal" value="60"></label>
-          <label>起點反射係數 |Γ<sub>S</sub>|<input id="magnitude" inputmode="decimal"></label>
+          <label>Z<sub class="start-subscript">S</sub> 實部（Ω）<input id="r" inputmode="decimal" value="75"></label>
+          <label>Z<sub class="start-subscript">S</sub> 虛部（Ω）<input id="x" inputmode="decimal" value="60"></label>
+          <label>起點反射係數 |Γ<sub class="start-subscript">S</sub>|<input id="magnitude" inputmode="decimal"></label>
           <label>起點相位（°）<input id="phase" inputmode="decimal"></label>
         </div>
       </section>
@@ -98,7 +105,7 @@
       </div>
       <canvas id="chart" role="img" aria-label="反射係數 Smith Chart，顯示起點、傳輸線及開路殘段路徑"></canvas>
       <div class="legend">
-        <span style="--color:#be332d">起點 Γ<sub>S</sub></span><span style="--color:#1d54a7">傳輸線</span>
+        <span style="--color:#be332d">起點 Γ<sub class="start-subscript">S</sub></span><span style="--color:#1d54a7">傳輸線</span>
         <span style="--color:#087d6d">開路殘段</span><span style="--color:#a02763">g = 1</span><span style="--color:#7348a5">頻率掃描</span>
       </div>
       <p class="readout" id="hover">移動滑鼠查看阻抗、導納和反射係數。</p>
@@ -108,6 +115,10 @@
 <script>
 "use strict";
 const ids = id => document.getElementById(id);
+const backward = new URLSearchParams(window.location.search).get("mode") === "backward";
+const direction = backward ? -1 : 1;
+const modeName = backward ? "Backward" : "Forward";
+const startSubscript = backward ? "L" : "S";
 const tau = 2 * Math.PI;
 const units = { Hz: 1, kHz: 1e3, MHz: 1e6, GHz: 1e9 };
 const colors = { grid: "#abb3bf", admittance: "#dca97f", axis: "#7f8998",
@@ -128,12 +139,12 @@ const polar = (r, angle) => [r * Math.cos(angle), r * Math.sin(angle)];
 const magnitude = ([a, b]) => Math.hypot(a, b);
 const phase = ([a, b]) => Math.atan2(b, a);
 const rotate = ([a, b], angle) => [a * Math.cos(angle) - b * Math.sin(angle), a * Math.sin(angle) + b * Math.cos(angle)];
-const pointAt = (g, d) => rotate(g, 2 * tau * (d % .5));
+const pointAt = (g, d) => rotate(g, direction * 2 * tau * (d % .5));
 const stubB = l => Math.tan(tau * (l % .5));
 const vswr = rho => rho >= 1 ? Infinity : (1 + rho) / (1 - rho);
 const fixed = (value, digits = 3) => Number.isFinite(value) ? value.toFixed(digits) : "∞";
 const rect = ([a, b], digits = 3) => Number.isFinite(a) ? fixed(a, digits) + (b < 0 ? " − j" : " + j") + fixed(Math.abs(b), digits) : "∞";
-const mark = g => (.75 + phase(g) / (2 * tau)) % .5;
+const mark = g => (.75 + direction * phase(g) / (2 * tau)) % .5;
 const polarText = (g, digits = 3) => Number.isFinite(g[0]) ? fixed(magnitude(g), digits) + " ∠ " + fixed(phase(g) * 360 / tau, 2) + "°" : "∞";
 const resultIds = ["resultZ", "resultGamma", "resultVswr", "resultRl", "resultPolar", "resultQ", "resultGammaRect"];
 
@@ -156,7 +167,7 @@ function setStartingGamma(z0) {
 
 function finalGamma(start, d, l, ratio) {
   const [g, b] = admittance(pointAt(start, d * ratio));
-  return fromY([g, b - stubB(l * ratio)]);
+  return fromY([g, b - direction * stubB(l * ratio)]);
 }
 
 function refresh(edited) {
@@ -203,10 +214,10 @@ function refresh(edited) {
       fixed(z[0] > 0 ? Math.abs(z[1]) / z[0] : Infinity), rect(residual, 4)];
     resultIds.forEach((id, index) => { ids(id).textContent = results[index]; });
     const steps = [
-      "① 傳輸線逆時針 d = " + fixed(d, 4) + " λ（刻度 " + fixed(mark(start), 4) + " → " + fixed(mark(junction), 4) + "）",
+      "① 傳輸線" + (backward ? "順時針" : "逆時針") + " d = " + fixed(d, 4) + " λ（刻度 " + fixed(mark(start), 4) + " → " + fixed(mark(junction), 4) + "）",
       "接點 y = " + rect(y),
       "② 開路端順時針 l = " + fixed(l, 4) + " λ（刻度 0.2500 → " + fixed((.25 + l % .5) % .5, 4) + "）",
-      "扣除 y_stub = " + rect([0, stub])
+      (backward ? "加入" : "扣除") + " y_stub = " + rect([0, stub])
     ];
     if (sweep.length) steps.push("掃描最差 VSWR = " + fixed(Math.max(...sweep.map(g => vswr(magnitude(g))))) + "（起點阻抗固定）");
     ids("steps").textContent = steps.join("\n");
@@ -335,6 +346,10 @@ function draw() {
     if (length >= .5) circle([0, 0], magnitude(start), colors.line, 3.5);
     path(sampled(360, t => pointAt(start, (length % .5) * t)), colors.line, 3.5, [], true);
     if (lineProgress === 1) {
+      const b = y[1];
+      const susceptanceLine = gridSweep.map(g => fromY([g, b]));
+      path([...susceptanceLine, [-1, 0]], colors.circle, 2, [7, 4]);
+      label(fromY([0, b]), "b = " + fixed(b), colors.circle, 8, 15);
       guide(start, fixed(mark(start)) + " λ", colors.line);
       guide(junction, fixed(mark(junction)) + " λ", colors.line);
       dot(junction, colors.line, "接點");
@@ -342,7 +357,7 @@ function draw() {
   }
   if (stubProgress > 0 && l > 0) {
     const length = l * stubProgress;
-    path(sampled(180, t => fromY([y[0], y[1] - stub * stubProgress * t])), colors.stub, 3.5, [], true);
+    path(sampled(180, t => fromY([y[0], y[1] - direction * stub * stubProgress * t])), colors.stub, 3.5, [], true);
     if (length >= .5) circle([0, 0], 1, colors.stub, 3.5);
     path(sampled(360, t => polar(1, -2 * tau * (length % .5) * t)), colors.stub, 3.5, [], true);
     if (stage === 5) {
@@ -350,10 +365,21 @@ function draw() {
       guide(polar(1, -2 * tau * (l % .5)), fixed((.25 + l % .5) % .5) + " λ", colors.stub);
     }
   }
-  dot(start, colors.start, "ΓS");
+  dot(start, colors.start, "Γ" + startSubscript);
   if (stage === 5) dot(end, "#172c3b", magnitude(end) < 1e-9 ? "Γ = 0" : "訊源端 Γ");
 }
 
+document.title = "Smith Chart｜" + modeName + " 單開路殘段";
+ids("subtitle").textContent = modeName + " 單開路殘段・手動";
+ids(backward ? "backwardMode" : "forwardMode").setAttribute("aria-current", "page");
+if (backward) {
+  ids("startHeading").textContent = "負載阻抗";
+  document.querySelectorAll(".start-subscript").forEach(node => { node.textContent = startSubscript; });
+  ids("r").value = "25";
+  ids("x").value = "-100";
+  ids("line").value = "0.131449940";
+  ids("stub").value = "0.302588398";
+}
 for (const id of ["frequencyUnit", "spanUnit"]) {
   for (const unit of Object.keys(units)) ids(id).add(new Option(unit, unit, unit === "MHz", unit === "MHz"));
 }
