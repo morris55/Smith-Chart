@@ -347,6 +347,11 @@ function draw() {
     path(sampled(360, t => pointAt(start, (length % .5) * t)), colors.line, 3.5, [], true);
     if (lineProgress === 1) {
       const b = y[1];
+      if (backward && Math.abs(b) > 1e-9) {
+        const oppositeLine = gridSweep.map(g => fromY([g, -b]));
+        path([...oppositeLine, [-1, 0]], "#d2a5bf", 1.5, [7, 4]);
+        label(fromY([0, -b]), "b = " + fixed(-b), "#9a6e87", 8, -8);
+      }
       const susceptanceLine = gridSweep.map(g => fromY([g, b]));
       path([...susceptanceLine, [-1, 0]], colors.circle, 2, [7, 4]);
       label(fromY([0, b]), "b = " + fixed(b), colors.circle, 8, 15);
